@@ -1,4 +1,8 @@
 {
+    "flake8.enabled": false,
+    "ruff.enable": true
+}
+{
     "python.testing.pytestArgs": [
         "tests"
     ],
