@@ -31,7 +31,25 @@ class CliffordLinearXEB(LinearXEB):
         seed: int | None = None,
         save_path: str | Path | FileManager | None = None,
     ):
-        """Initialize the Clifford linear XEB benchmark."""
+        """Initialize the Clifford linear XEB benchmark.
+
+        Args:
+            qubits: Number of qubits or list of qubit indices.
+            depth: Circuit depth or list of depths. For each depth, `num_circuits`
+                random Clifford circuits are generated.
+            num_circuits: Number of circuits generated per configured depth.
+            seed: Optional random seed used for reproducible circuit generation.
+            save_path: Output path or FileManager used to save benchmark data.
+
+        Notes:
+            Each random circuit consists of alternating random single-qubit Clifford
+            layers and nearest-neighbor CNOT layers. Ideal probabilities are computed
+            from stabilizer states.
+
+        Raises:
+            ValueError: If no qubits are configured or another invalid configuration
+                is provided.
+        """
         super().__init__(
             qubits=qubits,
             depth=depth,

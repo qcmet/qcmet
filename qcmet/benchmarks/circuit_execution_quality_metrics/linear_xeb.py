@@ -30,7 +30,20 @@ class LinearXEB(BaseBenchmark):
         seed: int | None = None,
         save_path: str | Path | FileManager | None = None,
     ):
-        """Initialize the linear XEB benchmark configuration."""
+        """Initialize the linear XEB benchmark configuration.
+
+        Args:
+            qubits: Number of qubits or list of qubit indices.
+            depth: Circuit depth or list of depths. For each depth, `num_circuits`
+                random circuits are generated.
+            num_circuits: Number of circuits generated per configured depth.
+            seed: Optional random seed used for reproducible circuit generation.
+            save_path: Output path or `FileManager` used to save benchmark data.
+
+        Notes:
+            Circuits use Haar-random single-qubit SU(2) gates and nearest-neighbor
+            CZ gates. Ideal output probabilities are computed from statevectors.
+        """
         super().__init__("LinearXEB", qubits, save_path)
         self.config["depth"] = depth
         self.config["num_circuits"] = num_circuits
