@@ -7,8 +7,6 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("pygsti")
-
 import numpy as np
 import pygsti
 from pygsti.modelpacks import smq1Q_XY

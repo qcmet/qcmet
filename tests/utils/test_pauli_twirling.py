@@ -40,9 +40,8 @@ def test_unitary_equivalence_preserved():
 
 def test_reproducibility_with_seed_qasm3():
     """Setting NumPy's seed should make twirling choices reproducible (compare QASM 3)."""
-    qasm3 = pytest.importorskip(
-        "qiskit.qasm3", reason="QASM 3 support required for this test."
-    )
+    from qiskit import qasm3
+
     dumps = qasm3.dumps
 
     qc = QuantumCircuit(2)

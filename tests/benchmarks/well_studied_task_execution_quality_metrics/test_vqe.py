@@ -2,8 +2,6 @@
 
 import pytest
 
-pytest.importorskip("openfermion")
-
 import numpy as np
 from openfermion.ops import QubitOperator
 from qiskit import QuantumCircuit
