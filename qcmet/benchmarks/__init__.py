@@ -9,6 +9,8 @@ from .circuit_execution_quality_metrics import (
     MirroredCircuits,
     QuantumVolumeFixedQubits,
     UpperBoundOnVD,
+    CliffordLinearXEB,
+    LinearXEB
 )
 from .gate_execution_quality_metrics import (
     GST,
@@ -47,4 +49,6 @@ __all__ = [
     "T2",
     "UpperBoundOnVD",
     "BenchmarkCollection",
+    "CliffordLinearXEB",
+    "LinearXEB"
 ]

@@ -5,9 +5,10 @@ Unit tests for GST pygsti qcmet wrapper.
 
 from pathlib import Path
 
+import pytest
+
 import numpy as np
 import pygsti
-import pytest
 from pygsti.modelpacks import smq1Q_XY
 
 import qcmet as qcm

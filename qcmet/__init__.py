@@ -4,6 +4,7 @@ QCMet provides a collection of metrics and benchmarks for quantum
 computers.
 """
 
+
 from .benchmarks import (
     GST,
     QFT,
@@ -23,6 +24,8 @@ from .benchmarks import (
     Simulation1DFermiHubbard,
     UpperBoundOnVD,
     VQE1DFermiHubbard,
+    CliffordLinearXEB,
+    LinearXEB,
 )
 from .core import FileManager
 from .devices import (
@@ -35,7 +38,6 @@ from .devices import (
 __all__ = [
     "FileManager",
     "QuantumVolumeFixedQubits",
-    "DummySimulator",
     "QFT",
     "GST",
     "HamiltonianSimulation",
@@ -57,7 +59,7 @@ __all__ = [
     "MirroredCircuits",
     "IdleQubitOscillationFrequency",
     "UpperBoundOnVD",
+    "CliffordLinearXEB",
+    "LinearXEB",
     "BenchmarkCollection",
 ]
-
-__version__ = "1.0.0"

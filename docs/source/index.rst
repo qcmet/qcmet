@@ -95,6 +95,7 @@ Quick Example
    tutorials/01_installation
    tutorials/02_quickstart
    user_guide
+   _examples/index
    api/index
 
 

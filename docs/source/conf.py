@@ -5,11 +5,55 @@ https://www.sphinx-doc.org/en/master/usage/configuration.html
 """
 
 import os
+import shutil
 import sys
-
-import qcmet
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
 sys.path.insert(0, os.path.abspath("../.."))
+
+
+def sync_example_notebooks() -> None:
+    """Copy example notebooks into the Sphinx source tree."""
+    project_root = Path(__file__).resolve().parents[2]
+    source_examples = project_root / "examples"
+    generated_examples = Path(__file__).resolve().parent / "_examples"
+
+    if generated_examples.exists():
+        for generated_file in generated_examples.rglob("*"):
+            if generated_file.is_file():
+                generated_file.unlink()
+        for generated_dir in sorted(generated_examples.rglob("*"), reverse=True):
+            if generated_dir.is_dir():
+                generated_dir.rmdir()
+
+    generated_examples.mkdir(parents=True, exist_ok=True)
+    notebooks = sorted(source_examples.rglob("*.ipynb"))
+
+    index_entries = []
+    for notebook in notebooks:
+        relative_path = notebook.relative_to(source_examples)
+        destination = generated_examples / relative_path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(notebook, destination)
+        index_entries.append(relative_path.with_suffix("").as_posix())
+
+    index_lines = [
+        "Examples",
+        "========",
+        "",
+        ".. toctree::",
+        "   :maxdepth: 2",
+        "",
+    ]
+    index_lines.extend(f"   {entry}" for entry in index_entries)
+    (generated_examples / "index.rst").write_text(
+        "\n".join(index_lines) + "\n",
+        encoding="utf-8",
+    )
+
+
+sync_example_notebooks()
 
 
 # -- Project information -----------------------------------------------------
@@ -18,7 +62,10 @@ sys.path.insert(0, os.path.abspath("../.."))
 project = "QCMet"
 copyright = "2026, QCMet Contributors"
 author = "QCMet Contributors"
-release = qcmet.__version__
+try:
+    release = version("qcmet")
+except PackageNotFoundError:
+    release = "unknown"
 
 
 # -- General configuration ---------------------------------------------------
