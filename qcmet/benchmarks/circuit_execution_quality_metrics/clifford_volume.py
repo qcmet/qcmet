@@ -35,7 +35,22 @@ class CliffordVolume(BaseBenchmark):
         seed: int | None = None,
         save_path: str | Path | FileManager | None = None,
     ):
-        """Initialize the Clifford Volume benchmark."""
+        """Initialize the Clifford Volume benchmark.
+
+        The Clifford Volume benchmark evaluates the performance of quantum circuits by generating random Clifford circuits and measuring stabilizers.
+        The benchmark generates random Clifford circuits of the specified depth and number of qubits, 
+        applies random Clifford layers, and measures stabilizers to assess circuit performance against a target failure threshold.
+        
+        Args:
+            qubits: Number of qubits or a list of qubit indices.
+            depth: Depth of the Clifford circuits or a list of depths.
+            num_circuits: Number of random Clifford circuits to generate.
+            num_measured_stabilizers: Number of stabilizers to measure.
+            stabilizer_threshold: Threshold for stabilizer measurement.
+            destabilizer_threshold: Threshold for destabilizer measurement.
+            seed: Random seed for reproducibility.
+            save_path: Path to save the benchmark results.
+        """
         super().__init__(
             name="CliffordVolume",
             qubits=qubits,
