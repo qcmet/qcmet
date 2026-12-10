@@ -6,9 +6,11 @@ https://arxiv.org/pdf/2512.19413.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, List
+from typing import TYPE_CHECKING, Any
 
+import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.axes import Axes
 from qiskit import QuantumCircuit
 from qiskit.quantum_info import (
     Clifford,
@@ -38,7 +40,7 @@ class CliffordVolume(BaseBenchmark):
 
     def __init__(
         self,
-        qubits: int | List[int],
+        qubits: int | list[int],
         num_circuits: int = 4,
         num_measured_stabilizers: int = 4,
         observable_sampling: str = "generators",
@@ -209,60 +211,61 @@ class CliffordVolume(BaseBenchmark):
     def _select_observables(
         self,
         clifford: Clifford,
-    ) -> tuple[np.ndarray, np.ndarray]:
+    ) -> dict[str, np.ndarray]:
         """Select stabilizer and destabilizer observables for one Clifford."""
-        count = self.config["num_measured_stabilizers"]
-        mode = self.config["observable_sampling"]
+        num_observables = self.config["num_measured_stabilizers"]
 
-        if mode == "generators":
-            if count > self.num_qubits:
-                raise ValueError(
-                    f"Cannot select {count} distinct stabilizer and "
-                    f"destabilizer generators from a {self.num_qubits}-qubit "
-                    "Clifford."
-                )
+        if self.config["observable_sampling"] == "group":
+            return {
+                "stabilizer": self._sample_stabilizer_group_members(
+                    clifford, num_observables
+                ),
+                "destabilizer": self._sample_nonstabilizer_paulis(
+                    clifford, num_observables
+                ),
+            }
 
-            stabilizer_labels = np.asarray(
+        if num_observables > self.num_qubits:
+            raise ValueError(
+                f"Cannot select {num_observables} distinct stabilizer and "
+                f"destabilizer generators from a {self.num_qubits}-qubit "
+                "Clifford."
+            )
+
+        return {
+            "stabilizer": self.rng.choice(
                 clifford.to_labels(mode="S"),
-                dtype=str,
-            )
-            destabilizer_labels = np.asarray(
+                size=num_observables,
+                replace=False,
+            ),
+            "destabilizer": self.rng.choice(
                 clifford.to_labels(mode="D"),
-                dtype=str,
-            )
-            return (
-                self.rng.choice(stabilizer_labels, size=count, replace=False),
-                self.rng.choice(destabilizer_labels, size=count, replace=False),
-            )
+                size=num_observables,
+                replace=False,
+            ),
+        }
 
-        return (
-            self._sample_stabilizer_group_members(clifford, count),
-            self._sample_nonstabilizer_paulis(clifford, count),
-        )
-
-    def _generate_circuits(self) -> List[QuantumCircuit]:
+    def _generate_circuits(self) -> list[QuantumCircuit]:
         """Generate stabilizer and destabilizer measurement circuits."""
         circuits: list[QuantumCircuit] = []
 
         for circuit_index, clifford in enumerate(
             self._sample_clifford_ensemble()
         ):
-            preparation_circuit = clifford.to_circuit()
-            stabilizers, destabilizers = self._select_observables(clifford)
+            preparation = clifford.to_circuit()
 
-            for measurement_type, labels in (
-                ("stabilizer", stabilizers),
-                ("destabilizer", destabilizers),
-            ):
+            for measurement_type, labels in self._select_observables(
+                clifford
+            ).items():
                 for observable_index, label in enumerate(labels):
                     pauli = Pauli(label)
-                    measurement_circuit = self._pauli_measurement_circuit(
-                        preparation_circuit,
+                    circuit = self._pauli_measurement_circuit(
+                        preparation,
                         pauli,
                     )
                     circuits.append(
                         self._circ_with_metadata_dict(
-                            measurement_circuit,
+                            circuit,
                             circuit_index=circuit_index,
                             observable_index=observable_index,
                             measurement_type=measurement_type,
@@ -272,38 +275,39 @@ class CliffordVolume(BaseBenchmark):
 
         return circuits
 
+    @staticmethod
+    def _rotate_pauli_to_z(
+        circuit: QuantumCircuit,
+        pauli: Pauli,
+    ) -> None:
+        """Rotate each non-identity Pauli factor into the Z basis."""
+        for qubit, (has_x, has_z) in enumerate(
+            zip(pauli.x, pauli.z, strict=True)
+        ):
+            if has_x and has_z:
+                circuit.sdg(qubit)
+                circuit.h(qubit)
+            elif has_x:
+                circuit.h(qubit)
+
     def _pauli_measurement_circuit(
         self,
-        preparation_circuit: QuantumCircuit,
+        preparation: QuantumCircuit,
         pauli: Pauli,
     ) -> QuantumCircuit:
         """Prepare the Clifford state and measure a signed Pauli observable."""
-        if len(pauli) != self.num_qubits:
+        if pauli.num_qubits != self.num_qubits:
             raise ValueError(
-                f"Pauli acts on {len(pauli)} qubits, but the benchmark "
-                f"circuit has {self.num_qubits} qubits."
+                f"Expected a {self.num_qubits}-qubit Pauli, "
+                f"received {pauli.num_qubits} qubits."
             )
 
-        measurement_circuit = QuantumCircuit(self.num_qubits)
-        measurement_circuit.compose(
-            preparation_circuit,
-            qubits=range(self.num_qubits),
-            inplace=True,
-        )
-        measurement_circuit.barrier()
-
-        for qubit in range(self.num_qubits):
-            has_x = bool(pauli.x[qubit])
-            has_z = bool(pauli.z[qubit])
-
-            if has_x and not has_z:
-                measurement_circuit.h(qubit)
-            elif has_x and has_z:
-                measurement_circuit.sdg(qubit)
-                measurement_circuit.h(qubit)
-
-        measurement_circuit.measure_all()
-        return measurement_circuit
+        circuit = QuantumCircuit(self.num_qubits)
+        circuit.compose(preparation, inplace=True)
+        circuit.barrier()
+        self._rotate_pauli_to_z(circuit, pauli)
+        circuit.measure_all()
+        return circuit
 
     @staticmethod
     def _expectation_value(
@@ -385,10 +389,53 @@ class CliffordVolume(BaseBenchmark):
         )
         return expectations, standard_deviations, shot_counts
 
+    @staticmethod
+    def _mean_and_standard_error(
+        values: np.ndarray,
+        standard_errors: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Return per-Clifford means and propagated standard errors."""
+        num_observables = values.shape[1]
+        means = np.mean(values, axis=1)
+        mean_errors = (
+            np.sqrt(np.sum(standard_errors**2, axis=1)) / num_observables
+        )
+        return means, mean_errors
+
+    def _acceptance_results(
+        self,
+        stabilizers: np.ndarray,
+        destabilizers: np.ndarray,
+        stabilizer_std: np.ndarray,
+        destabilizer_std: np.ndarray,
+        average_stabilizers: np.ndarray,
+        average_destabilizers: np.ndarray,
+        average_stabilizer_std: np.ndarray,
+        average_destabilizer_std: np.ndarray,
+    ) -> dict[str, np.ndarray]:
+        """Evaluate individual and per-Clifford acceptance conditions."""
+        return {
+            "stabilizer_worst_case_pass": (
+                stabilizers - 2 * stabilizer_std
+                >= self.config["stabilizer_threshold"]
+            ),
+            "destabilizer_worst_case_pass": (
+                np.abs(destabilizers) + 2 * destabilizer_std
+                <= self.config["destabilizer_threshold"]
+            ),
+            "stabilizer_average_pass": (
+                average_stabilizers - 5 * average_stabilizer_std
+                >= self.config["stabilizer_threshold"]
+            ),
+            "destabilizer_average_pass": (
+                np.abs(average_destabilizers)
+                + 5 * average_destabilizer_std
+                <= self.config["destabilizer_threshold"]
+            ),
+        }
+
     def _analyze(self) -> dict[str, Any]:
         """Analyze Clifford Volume stabilizer measurement results."""
-        num_measured = self.config["num_measured_stabilizers"]
-
         stabilizers, stabilizer_std, stabilizer_shots = (
             self._measurement_statistics("stabilizer")
         )
@@ -396,64 +443,172 @@ class CliffordVolume(BaseBenchmark):
             self._measurement_statistics("destabilizer")
         )
 
-        stabilizer_worst_case = (
-            stabilizers - 2 * stabilizer_std
-            >= self.config["stabilizer_threshold"]
+        average_stabilizers, average_stabilizer_std = (
+            self._mean_and_standard_error(stabilizers, stabilizer_std)
         )
-        destabilizer_worst_case = (
-            np.abs(destabilizers) + 2 * destabilizer_std
-            <= self.config["destabilizer_threshold"]
+        average_destabilizers, average_destabilizer_std = (
+            self._mean_and_standard_error(destabilizers, destabilizer_std)
         )
 
-        average_stabilizers = np.mean(stabilizers, axis=1)
-        average_destabilizers = np.mean(destabilizers, axis=1)
-        average_stabilizer_std = (
-            np.sqrt(np.sum(stabilizer_std**2, axis=1)) / num_measured
-        )
-        average_destabilizer_std = (
-            np.sqrt(np.sum(destabilizer_std**2, axis=1)) / num_measured
-        )
-
-        stabilizer_average = (
-            average_stabilizers - 5 * average_stabilizer_std
-            >= self.config["stabilizer_threshold"]
-        )
-        destabilizer_average = (
-            np.abs(average_destabilizers) + 5 * average_destabilizer_std
-            <= self.config["destabilizer_threshold"]
+        acceptance = self._acceptance_results(
+            stabilizers,
+            destabilizers,
+            stabilizer_std,
+            destabilizer_std,
+            average_stabilizers,
+            average_destabilizers,
+            average_stabilizer_std,
+            average_destabilizer_std,
         )
 
-        protocol_compliant_shot_count = bool(
+        result = {
+        "stabilizer_expectation_values": stabilizers.tolist(),
+        "destabilizer_expectation_values": destabilizers.tolist(),
+        "stabilizer_standard_deviations": stabilizer_std.tolist(),
+        "destabilizer_standard_deviations": destabilizer_std.tolist(),
+        "average_stabilizer_expectation_values": (
+            average_stabilizers.tolist()
+        ),
+        "average_destabilizer_expectation_values": (
+            average_destabilizers.tolist()
+        ),
+        "average_stabilizer_standard_deviations": (
+            average_stabilizer_std.tolist()
+        ),
+        "average_destabilizer_standard_deviations": (
+            average_destabilizer_std.tolist()
+        ),
+        **{
+            name: values.tolist()
+            for name, values in acceptance.items()
+        },
+        "protocol_compliant_shot_count": bool(
             np.all(stabilizer_shots >= 512)
             and np.all(destabilizer_shots >= 512)
+        ),
+        "passes": bool(
+            all(np.all(values) for values in acceptance.values())
+        ),
+        }
+        result["failure_reason"] = self._failure_reason(result)
+
+        return result
+
+    @staticmethod
+    def _failure_reason(result: dict[str, Any]) -> str:
+        """Summarize failed Clifford Volume acceptance conditions."""
+        failures = []
+
+        individual_checks = {
+            "stabilizer": result["stabilizer_worst_case_pass"],
+            "destabilizer": result["destabilizer_worst_case_pass"],
+        }
+
+        for observable_type, passed in individual_checks.items():
+            passed = np.asarray(passed, dtype=bool)
+
+            for circuit_index in range(passed.shape[0]):
+                failed_observables = np.flatnonzero(
+                    ~passed[circuit_index]
+                )
+
+                if failed_observables.size:
+                    numbers = ", ".join(
+                        str(index + 1)
+                        for index in failed_observables
+                    )
+                    label = (
+                        observable_type
+                        if failed_observables.size == 1
+                        else f"{observable_type}s"
+                    )
+
+                    failures.append(
+                        f"Clifford {circuit_index + 1}: "
+                        f"{label} {numbers}"
+                    )
+
+        average_checks = {
+            "average stabilizer": result["stabilizer_average_pass"],
+            "average destabilizer": result["destabilizer_average_pass"],
+        }
+
+        for condition, passed in average_checks.items():
+            failed_circuits = np.flatnonzero(
+                ~np.asarray(passed, dtype=bool)
+            )
+
+            if failed_circuits.size:
+                numbers = ", ".join(
+                    str(index + 1)
+                    for index in failed_circuits
+                )
+                failures.append(
+                    f"{condition} failed for Clifford"
+                    f"{'s' if failed_circuits.size > 1 else ''} "
+                    f"{numbers}"
+                )
+
+        return "pass" if not failures else "; ".join(failures)
+
+    def _plot(
+        self,
+        axes: Axes | None = None,
+        bins: int | np.ndarray = 24,
+    ) -> None:
+        """Plot stabilizer and destabilizer expectation-value histograms.
+
+        Args:
+            axes: Axes on which to draw. A new figure is created if omitted.
+            bins: Histogram bin count or explicit bin edges.
+
+        """
+        if axes is None:
+            _, axes = plt.subplots()
+
+        result = self.analyze()
+        stabilizers = np.ravel(result["stabilizer_expectation_values"])
+        destabilizers = np.ravel(result["destabilizer_expectation_values"])
+
+        if isinstance(bins, int):
+            bins = np.linspace(-0.1, 1.05, bins)
+
+        axes.hist(
+            stabilizers,
+            bins=list(bins),
+            alpha=0.72,
+            color="tab:blue",
+            label="Stabilizers",
+        )
+        axes.hist(
+            destabilizers,
+            bins=list(bins),
+            alpha=0.72,
+            color="tab:red",
+            label="Destabilizers",
         )
 
-        return {
-            "stabilizer_expectation_values": stabilizers.tolist(),
-            "destabilizer_expectation_values": destabilizers.tolist(),
-            "stabilizer_standard_deviations": stabilizer_std.tolist(),
-            "destabilizer_standard_deviations": destabilizer_std.tolist(),
-            "average_stabilizer_expectation_values": (
-                average_stabilizers.tolist()
-            ),
-            "average_destabilizer_expectation_values": (
-                average_destabilizers.tolist()
-            ),
-            "average_stabilizer_standard_deviations": (
-                average_stabilizer_std.tolist()
-            ),
-            "average_destabilizer_standard_deviations": (
-                average_destabilizer_std.tolist()
-            ),
-            "stabilizer_worst_case_pass": stabilizer_worst_case.tolist(),
-            "destabilizer_worst_case_pass": destabilizer_worst_case.tolist(),
-            "stabilizer_average_pass": stabilizer_average.tolist(),
-            "destabilizer_average_pass": destabilizer_average.tolist(),
-            "protocol_compliant_shot_count": protocol_compliant_shot_count,
-            "passes": bool(
-                np.all(stabilizer_worst_case)
-                and np.all(destabilizer_worst_case)
-                and np.all(stabilizer_average)
-                and np.all(destabilizer_average)
-            ),
-        }
+        axes.axvline(
+            self.config["stabilizer_threshold"],
+            color="tab:blue",
+            linestyle="--",
+            linewidth=1.5,
+        )
+        for threshold in (
+            -self.config["destabilizer_threshold"],
+            self.config["destabilizer_threshold"],
+        ):
+            axes.axvline(
+                threshold,
+                color="tab:red",
+                linestyle="--",
+                linewidth=1.5,
+            )
+
+        axes.set(
+            xlabel=r"$\langle P_i\rangle$",
+            ylabel="Frequency",
+            xlim=(-0.1, 1.05),
+        )
+        axes.legend()
+
