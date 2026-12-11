@@ -317,9 +317,7 @@ class CliffordVolume(BaseBenchmark):
         """Calculate a signed Pauli expectation value from measurement counts."""
         sign = -1.0 if pauli_label.startswith("-") else 1.0
 
-        # QCMet's current result representation exposes measurement bits in
-        # the opposite order to Pauli.to_label().
-        pauli_string = pauli_label.lstrip("+-")[::-1]
+        pauli_string = pauli_label.lstrip("+-")
 
         total_shots = sum(counts.values())
         if total_shots == 0:
@@ -327,7 +325,9 @@ class CliffordVolume(BaseBenchmark):
 
         weighted_sum = 0
         for outcome, count in counts.items():
-            bitstring = outcome.replace(" ", "")
+            # Pauli.to_label() uses little-endian qubit order, while QCMet
+            # measurement keys are in big-endian order.
+            bitstring = outcome.replace(" ", "")[::-1]
             if len(bitstring) != len(pauli_string):
                 raise ValueError(
                     "Measurement bitstring and Pauli label have incompatible "

@@ -24,9 +24,9 @@ def test_analyze_applies_stabilizer_and_destabilizer_thresholds():
     )
     benchmark.generate_circuits()
 
-    # QCMet's count-bit ordering is opposite to Pauli.to_label() in the
-    # current execution path. The analysis reverses "IZ" to "ZI", so the
-    # leftmost bit of "00" and "10" determines the measured parity.
+    # Pauli.to_label() uses little-endian qubit order, while QCMet
+    # count keys are big-endian. For "IZ", the rightmost bit determines
+    # the Z parity after restoring the count key to Pauli order.
     benchmark.experiment_data["pauli_label"] = "IZ"
 
     # <S> = (900 - 100) / 1000 = 0.8
@@ -216,15 +216,21 @@ def test_expectation_value_applies_negative_pauli_phase():
     assert np.isclose(negative, -0.8)
 
 
-def test_expectation_value_reverses_pauli_label_for_qcmet_counts():
-    """QCMet count ordering is opposite to Pauli.to_label ordering."""
-    expectation, shots = CliffordVolume._expectation_value(
+def test_expectation_value_keeps_pauli_and_qcmet_qubit_order():
+    """Pauli labels and QCMet count keys use the same qubit positions."""
+    iz_expectation, iz_shots = CliffordVolume._expectation_value(
         {"00": 900, "10": 100},
         "IZ",
     )
+    zi_expectation, zi_shots = CliffordVolume._expectation_value(
+        {"00": 900, "01": 100},
+        "ZI",
+    )
 
-    assert shots == 1000
-    assert np.isclose(expectation, 0.8)
+    assert iz_shots == 1000
+    assert zi_shots == 1000
+    assert np.isclose(iz_expectation, 0.8)
+    assert np.isclose(zi_expectation, 0.8)
 
 def test_generator_mode_selects_tableau_generators(monkeypatch):
     """Selected observables come from the sampled Clifford tableau."""
