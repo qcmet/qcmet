@@ -32,9 +32,9 @@ if TYPE_CHECKING:
 import numpy as np
 from qiskit import QuantumCircuit, QuantumRegister
 from qiskit.quantum_info import Clifford, random_clifford
-from scipy.optimize import curve_fit
 
 from qcmet.benchmarks import BaseBenchmark
+from qcmet.utils.rb_decay import error_per_clifford, exponential_decay, fit_rb_decay
 
 
 class SimultaneousRB(BaseBenchmark):
@@ -43,9 +43,9 @@ class SimultaneousRB(BaseBenchmark):
     The register is partitioned into disjoint subsets. For every sequence
     length and every random seed the class emits
 
-    - one *simultaneous* circuit in which each subset executes its own
+    - one simultaneous circuit in which each subset executes its own
     independent random Clifford sequence in parallel, and
-    - one *isolated* circuit per subset, in which only that subset executes its
+    - one isolated circuit per subset, in which only that subset executes its
       sequence and every other subset idles.
 
     The isolated and simultaneous circuits for a given seed reuse the *same*
@@ -109,9 +109,11 @@ class SimultaneousRB(BaseBenchmark):
                 raise ValueError("Qubits indices must be int")
             if any(qb < 0 for qb in subset):
                 raise ValueError("Invalid number of qubits specified")
-            flat.extend(int(qb) for qb in subset)
+            flat.extend(subset)
         if len(set(flat)) != len(flat):
             raise ValueError("Qubit subsets must be disjoint.")
+        flat = [int(qb) for qb in flat]
+        subsets = [[int(qb) for qb in subset] for subset in subsets]
 
         super().__init__("SimultaneousRB", qubits=flat, save_path=save_path)
 
@@ -128,17 +130,10 @@ class SimultaneousRB(BaseBenchmark):
         # Position of each subset inside the compact register handed back to
         # BaseBenchmark.generate_circuits, which routes compact index i onto the
         # physical qubit self.qubits[i].
-        self._positions: List[List[int]] = []
-        offset = 0
-        for subset in subsets:
-            self._positions.append(list(range(offset, offset + len(subset))))
-            offset += len(subset)
+        index = {qb: i for i, qb in enumerate(flat)}
+        self._positions: List[List[int]] = [[index[qb] for qb in s] for s in subsets]
 
-        self._rng = np.random.default_rng(seed)
-
-    # ------------------------------------------------------------------
     # circuit generation
-    # ------------------------------------------------------------------
 
     @property
     def subsets(self) -> List[List[int]]:
@@ -247,6 +242,7 @@ class SimultaneousRB(BaseBenchmark):
                     and simultaneous circuits built from the same sequences.
 
         """
+        self._rng = np.random.default_rng(self.config["seed"])
         data = []
         all_subsets = range(len(self.subsets))
         for sequence_length in self.config["sequence_lengths"]:
@@ -279,26 +275,7 @@ class SimultaneousRB(BaseBenchmark):
                     )
         return data
 
-    # ------------------------------------------------------------------
-    # estimators and fitting
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def fit_func(sequence_length, alpha, a0, b0):
-        """Exponential decay fit function.
-
-        Args:
-            sequence_length (series): Number of random Clifford elements in a
-                sequence.
-            alpha (float): decay fitting parameter.
-            a0 (float): amplitude fitting parameter.
-            b0 (float): baseline fitting parameter.
-
-        Returns:
-            ndarray: fitting function datapoints.
-
-        """
-        return a0 * alpha**sequence_length + b0
+    # estimators
 
     @staticmethod
     def _survival(probabilities: Dict[str, float], positions: Sequence[int]) -> float:
@@ -346,63 +323,7 @@ class SimultaneousRB(BaseBenchmark):
             total += prob * (-1.0) ** weight
         return total
 
-    def _fit_decay(self, frame, column, floor: float):
-        """Average an estimator over seeds and fit an exponential decay to it.
-
-        Args:
-            frame (pandas.DataFrame): Rows of experiment_data to fit.
-            column (str): Column holding the per-circuit estimator.
-            floor (float): Expected asymptotic value of the estimator, used as the
-                initial guess for the baseline and to bound it from below.
-
-        Returns:
-            Dict[str, Any]: Dictionary with the sequence lengths, the averaged
-            estimator, the fitted parameters, the covariance matrix, the decay
-            parameter and its standard error.
-
-        """
-        averaged = frame.groupby("sequence_length")[column].mean().sort_index()
-        sequence_length_values = np.asarray(averaged.index, dtype=float)
-        y_values = np.asarray(averaged.to_list(), dtype=float)
-
-        lower = (0.0, 0.0, min(floor, 0.0) - 0.1)
-        upper = (1.0, 1.0 - floor + 1e-9, floor + 0.1)
-        p0 = (0.99, max(float(y_values[0]) - floor, 1e-3), floor)
-        fitted_parameters, parameter_covariance = curve_fit(
-            self.fit_func,
-            sequence_length_values,
-            y_values,
-            p0=np.clip(p0, lower, upper),
-            bounds=(lower, upper),
-            maxfev=20000,
-        )
-        errors = np.sqrt(np.abs(np.diag(parameter_covariance)))
-        return {
-            "sequence_lengths": sequence_length_values,
-            "mean": y_values,
-            "fitted_parameters": fitted_parameters,
-            "parameter_covariance": parameter_covariance,
-            "alpha": float(fitted_parameters[0]),
-            "alpha_stderr": float(errors[0]),
-        }
-
-    def _epc(self, alpha: float, num_qubits: int) -> float:
-        """Convert a decay parameter into an error per Clifford.
-
-        Args:
-            alpha (float): Fitted decay parameter.
-            num_qubits (int): Width of the benchmarked subset.
-
-        Returns:
-            float: Error per Clifford, (d - 1)(1 - alpha) / d with d = 2**num_qubits.
-
-        """
-        d = 2**num_qubits
-        return (d - 1) * (1 - alpha) / d
-
-    # ------------------------------------------------------------------
     # analysis
-    # ------------------------------------------------------------------
 
     def _add_estimator_columns(self) -> None:
         """Add per-subset survival and parity columns to experiment_data."""
@@ -422,6 +343,51 @@ class SimultaneousRB(BaseBenchmark):
             self._experiment_data[key] = probabilities.apply(
                 lambda x, pos=joint: self._parity(x, pos)
             )
+
+    def _fit_all(self) -> None:
+        """Fit every survival and parity decay and store the fits in self.fits."""
+        data = self._experiment_data
+        simultaneous = data[data["mode"] == "simultaneous"]
+
+        self.fits: Dict[str, Dict[str, Any]] = {
+            "isolated": {},
+            "simultaneous": {},
+            "parity": {},
+        }
+        for label, subset in zip(self.labels, self.subsets, strict=True):
+            isolated = data[(data["mode"] == "isolated") & (data["active"] == label)]
+            column, floor = f"p_surv_{label}", 1 / 2 ** len(subset)
+            self.fits["isolated"][label] = fit_rb_decay(isolated, column, floor)
+            self.fits["simultaneous"][label] = fit_rb_decay(simultaneous, column, floor)
+            self.fits["parity"][label] = fit_rb_decay(
+                simultaneous, f"parity_{label}", 0.0
+            )
+        for i, j in self.pairs:
+            key = f"{self.labels[i]}|{self.labels[j]}"
+            self.fits["parity"][key] = fit_rb_decay(simultaneous, f"parity_{key}", 0.0)
+
+    def _correlation(self, label_i: str, label_j: str) -> Tuple[float, float]:
+        """Compute the correlation parameter of a pair of subsets.
+
+        Args:
+            label_i (str): Label of the first subset.
+            label_j (str): Label of the second subset.
+
+        Returns:
+            Tuple[float, float]: The correlation parameter
+                alpha_ij - alpha_i * alpha_j and its standard error.
+
+        """
+        parity = self.fits["parity"]
+        fit_i, fit_j = parity[label_i], parity[label_j]
+        joint = parity[f"{label_i}|{label_j}"]
+        value = joint["alpha"] - fit_i["alpha"] * fit_j["alpha"]
+        stderr = np.sqrt(
+            joint["alpha_stderr"] ** 2
+            + (fit_j["alpha"] * fit_i["alpha_stderr"]) ** 2
+            + (fit_i["alpha"] * fit_j["alpha_stderr"]) ** 2
+        )
+        return value, float(stderr)
 
     def _analyze(self):
         """Analyze measurements to obtain the crosstalk metrics.
@@ -449,108 +415,72 @@ class SimultaneousRB(BaseBenchmark):
 
         """
         self._add_estimator_columns()
-        data = self._experiment_data
+        self._fit_all()
+        subsets = dict(zip(self.labels, self.subsets, strict=True))
 
-        self.fits: Dict[str, Dict[str, Any]] = {
-            "isolated": {},
-            "simultaneous": {},
-            "parity": {},
+        def epc(mode):
+            return {
+                label: error_per_clifford(self.fits[mode][label]["alpha"], len(subset))
+                for label, subset in subsets.items()
+            }
+
+        def epc_stderr(mode):
+            # d(EPC)/d(alpha) has magnitude (d - 1) / d
+            return {
+                label: (1 - 1 / 2 ** len(subset))
+                * self.fits[mode][label]["alpha_stderr"]
+                for label, subset in subsets.items()
+            }
+
+        isolated, simultaneous = epc("isolated"), epc("simultaneous")
+        isolated_err, simultaneous_err = (
+            epc_stderr("isolated"),
+            epc_stderr("simultaneous"),
+        )
+        correlation = {
+            f"{self.labels[i]}|{self.labels[j]}": self._correlation(
+                self.labels[i], self.labels[j]
+            )
+            for i, j in self.pairs
         }
-
-        isolated_epc: Dict[str, float] = {}
-        simultaneous_epc: Dict[str, float] = {}
-        addressability: Dict[str, float] = {}
-        ratio: Dict[str, float] = {}
-        alpha_iso: Dict[str, float] = {}
-        alpha_sim: Dict[str, float] = {}
-        alpha_parity: Dict[str, float] = {}
-        errors: Dict[str, Dict[str, float]] = {
-            "IsolatedEPC": {},
-            "SimultaneousEPC": {},
-            "AddressabilityError": {},
-            "CorrelationParameter": {},
-        }
-
-        simultaneous_rows = data[data["mode"] == "simultaneous"]
-
-        for label, subset in zip(self.labels, self.subsets, strict=True):
-            width = len(subset)
-            floor = 1.0 / 2**width
-
-            iso_rows = data[(data["mode"] == "isolated") & (data["active"] == label)]
-            iso_fit = self._fit_decay(iso_rows, f"p_surv_{label}", floor)
-            sim_fit = self._fit_decay(simultaneous_rows, f"p_surv_{label}", floor)
-            par_fit = self._fit_decay(simultaneous_rows, f"parity_{label}", 0.0)
-
-            self.fits["isolated"][label] = iso_fit
-            self.fits["simultaneous"][label] = sim_fit
-            self.fits["parity"][label] = par_fit
-
-            alpha_iso[label] = iso_fit["alpha"]
-            alpha_sim[label] = sim_fit["alpha"]
-            alpha_parity[label] = par_fit["alpha"]
-
-            isolated_epc[label] = self._epc(iso_fit["alpha"], width)
-            simultaneous_epc[label] = self._epc(sim_fit["alpha"], width)
-            addressability[label] = simultaneous_epc[label] - isolated_epc[label]
-            ratio[label] = (
-                simultaneous_epc[label] / isolated_epc[label]
-                if isolated_epc[label] > 0
-                else float("nan")
-            )
-
-            scale = (2**width - 1) / 2**width
-            errors["IsolatedEPC"][label] = scale * iso_fit["alpha_stderr"]
-            errors["SimultaneousEPC"][label] = scale * sim_fit["alpha_stderr"]
-            errors["AddressabilityError"][label] = scale * float(
-                np.hypot(iso_fit["alpha_stderr"], sim_fit["alpha_stderr"])
-            )
-
-        correlation: Dict[str, float] = {}
-        for i, j in self.pairs:
-            label_i, label_j = self.labels[i], self.labels[j]
-            key = f"{label_i}|{label_j}"
-            joint_fit = self._fit_decay(simultaneous_rows, f"parity_{key}", 0.0)
-            self.fits["parity"][key] = joint_fit
-
-            a_i = alpha_parity[label_i]
-            a_j = alpha_parity[label_j]
-            correlation[key] = joint_fit["alpha"] - a_i * a_j
-            alpha_parity[key] = joint_fit["alpha"]
-
-            errors["CorrelationParameter"][key] = float(
-                np.sqrt(
-                    joint_fit["alpha_stderr"] ** 2
-                    + (a_j * self.fits["parity"][label_i]["alpha_stderr"]) ** 2
-                    + (a_i * self.fits["parity"][label_j]["alpha_stderr"]) ** 2
-                )
-            )
 
         self.run_id = self.file_manager.run_id if self.file_manager else None
 
         return {
             "qubits": list(self.qubits),
-            "subsets": dict(zip(self.labels, self.subsets, strict=True)),
-            "IsolatedEPC": isolated_epc,
-            "SimultaneousEPC": simultaneous_epc,
-            "AddressabilityError": addressability,
-            "AddressabilityRatio": ratio,
-            "CorrelationParameter": correlation,
-            "alpha": {
-                "isolated": alpha_iso,
-                "simultaneous": alpha_sim,
-                "parity": alpha_parity,
+            "subsets": subsets,
+            "IsolatedEPC": isolated,
+            "SimultaneousEPC": simultaneous,
+            "AddressabilityError": {k: simultaneous[k] - isolated[k] for k in subsets},
+            "AddressabilityRatio": {
+                k: simultaneous[k] / isolated[k] if isolated[k] > 0 else float("nan")
+                for k in subsets
             },
-            "uncertainties": errors,
+            "CorrelationParameter": {k: value for k, (value, _) in correlation.items()},
+            "alpha": {
+                mode: {k: fit["alpha"] for k, fit in fits.items()}
+                for mode, fits in self.fits.items()
+            },
+            "uncertainties": {
+                "IsolatedEPC": isolated_err,
+                "SimultaneousEPC": simultaneous_err,
+                "AddressabilityError": {
+                    k: float(np.hypot(isolated_err[k], simultaneous_err[k]))
+                    for k in subsets
+                },
+                "CorrelationParameter": {
+                    k: stderr for k, (_, stderr) in correlation.items()
+                },
+            },
             "fit_result": {
-                context: {
-                    label: {
+                mode: {
+                    k: {
                         "fitted_parameters": fit["fitted_parameters"],
                         "parameter_covariance": fit["parameter_covariance"],
                     }
-                    for label, fit in fits.items()
+                    for k, fit in fits.items()
                 }
-                for context, fits in self.fits.items()
+                for mode, fits in self.fits.items()
             },
         }
 
@@ -589,7 +519,7 @@ class SimultaneousRB(BaseBenchmark):
                 )
                 axes.plot(
                     fit_xxs,
-                    self.fit_func(fit_xxs, *fit["fitted_parameters"]),
+                    exponential_decay(fit_xxs, *fit["fitted_parameters"]),
                     linestyle=style,
                     c=colour,
                 )

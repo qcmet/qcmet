@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from qiskit.quantum_info import Operator
-
+from qcmet.utils.rb_decay import error_per_clifford
 from qcmet.benchmarks.gate_execution_quality_metrics.simultaneous_rb import (
     SimultaneousRB,
 )
@@ -127,13 +127,16 @@ def test_survival_and_parity_estimators_marginalize_bitstrings():
 
 
 @pytest.mark.parametrize(
-    "alpha, width, expected_epc",
-    [(0.98, 1, 0.01), (0.92, 2, 0.06)],
+    "alpha, num_qubits, expected_epc",
+    [
+        (1.0, 1, 0.0),  # no decay, no error
+        (0.98, 1, 0.01),  # d = 2: 1/2 * 0.02
+        (0.92, 2, 0.06),  # d = 4: 3/4 * 0.08
+    ],
 )
-def test_epc_conversion_uses_subset_dimension(alpha, width, expected_epc):
-    """Convert RB decay into EPC using d = 2**subset_width."""
-    benchmark = SimultaneousRB(sequence_lengths=[1], subsets=[[0], [1]])
-    assert benchmark._epc(alpha, width) == pytest.approx(expected_epc)
+def test_error_per_clifford(alpha, num_qubits, expected_epc):
+    """Convert an RB decay into an EPC using d = 2**num_qubits."""
+    assert error_per_clifford(alpha, num_qubits) == pytest.approx(expected_epc)
 
 
 def _integer_counts(probabilities: dict[str, float], shots: int) -> dict[str, int]:
