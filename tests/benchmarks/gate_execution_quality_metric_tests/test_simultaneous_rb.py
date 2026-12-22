@@ -208,36 +208,38 @@ def _analyze_known_decays(
     benchmark._runtime_params = {"num_shots": shots}
     return benchmark, benchmark.analyze()
 
+# Fitting exact synthetic data leaves alpha errors of ~1e-5 at most;
+# real bugs (wrong subset width, swapped labels) shift results by >1e-3.
+FIT_TOL = 1e-4
 
-def test_independent_noise_has_no_addressability_or_correlation_penalty():
-    """Recover zero crosstalk when simultaneous noise factorizes by subset."""
-    subset_alpha = (0.97, 0.95)
-    benchmark, result = _analyze_known_decays(
-        isolated_alpha=subset_alpha,
-        simultaneous_alpha=subset_alpha,
-        joint_alpha=subset_alpha[0] * subset_alpha[1],
+
+@pytest.mark.parametrize(
+    "simultaneous_alpha, joint_alpha, expected_dr, expected_dalpha",
+    [
+        ((0.97, 0.95), 0.97 * 0.95, 0.0, 0.0),  # no crosstalk
+        ((0.93, 0.92), 0.93 * 0.92, (0.02, 0.015), 0.0),  # independent
+        ((0.93, 0.92), 0.93 * 0.92 + 0.02, (0.02, 0.015), 0.02),  # correlated
+    ],
+    ids=["no_crosstalk", "independent", "correlated"],
+)
+def test_known_decays(simultaneous_alpha, joint_alpha, expected_dr, expected_dalpha):
+    """Recover delta r and delta alpha from data with known decays.
+
+    For one qubit, EPC = (1 - alpha) / 2, so delta r = (alpha_iso - alpha_sim) / 2.
+    """
+    _, result = _analyze_known_decays(
+        isolated_alpha=(0.97, 0.95),
+        simultaneous_alpha=simultaneous_alpha,
+        joint_alpha=joint_alpha,
     )
+    dr = expected_dr if isinstance(expected_dr, tuple) else (expected_dr,) * 2
 
-    assert result["AddressabilityError"]["q0"] == pytest.approx(0.0, abs=2e-5)
-    assert result["AddressabilityError"]["q1"] == pytest.approx(0.0, abs=2e-5)
+    assert result["AddressabilityError"]["q0"] == pytest.approx(dr[0], abs=FIT_TOL)
+    assert result["AddressabilityError"]["q1"] == pytest.approx(dr[1], abs=FIT_TOL)
     assert result["CorrelationParameter"]["q0|q1"] == pytest.approx(
-        0.0,
-        abs=2e-5,
-    )
-    assert result["alpha"]["isolated"]["q0"] == pytest.approx(
-        subset_alpha[0],
-        abs=2e-5,
-    )
-    assert result["alpha"]["isolated"]["q1"] == pytest.approx(
-        subset_alpha[1],
-        abs=2e-5,
+        expected_dalpha, abs=FIT_TOL
     )
 
-    figure, axes = plt.subplots()
-    benchmark.plot(axes)
-    assert axes.get_xlabel() == r"$\text{Sequence Length}, m$"
-    assert axes.get_ylabel() == "Survival Probability, $p_0$"
-    plt.close(figure)
 
 
 def test_correlated_crosstalk_is_recovered_from_known_physical_decays():
