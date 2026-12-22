@@ -18,15 +18,11 @@ dependencies = [
     "qiskit-aer>=0.17.0",
     "scipy>=1.15.3",
     "tqdm"
-]
-
-
-[project.optional-dependencies]
-gst = ["pygsti"]
-vqe = [
+    "pygsti"
     "openfermion>=1.7",
     "cirq",
-  ]
+]
+
 docs = [
     "sphinx>=7.0",
     "sphinx-design>=0.6.0",
