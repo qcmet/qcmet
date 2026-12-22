@@ -17,8 +17,8 @@ dependencies = [
     "qiskit>=1.2",
     "qiskit-aer>=0.17.0",
     "scipy>=1.15.3",
-    "tqdm"
-    "pygsti"
+    "tqdm",
+    "pygsti",
     "openfermion>=1.7",
     "cirq",
 ]
