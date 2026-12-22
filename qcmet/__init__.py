@@ -63,3 +63,5 @@ __all__ = [
     "LinearXEB",
     "BenchmarkCollection",
 ]
+
+__version__ = "0.1.0"
