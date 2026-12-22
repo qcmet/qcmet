@@ -1,7 +1,6 @@
 """Test the Pauli twirling class."""
 
 import numpy as np
-import pytest
 from qiskit import QuantumCircuit
 from qiskit.circuit.library import CXGate, CZGate
 from qiskit.quantum_info import Operator

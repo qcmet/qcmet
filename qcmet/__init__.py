@@ -12,11 +12,13 @@ from .benchmarks import (
     T2,
     VQE,
     BenchmarkCollection,
+    CliffordLinearXEB,
     CliffordRB,
     CycleBenchmarking,
     HamiltonianSimulation,
     IdleQubitOscillationFrequency,
     InterleavedRB,
+    LinearXEB,
     MirroredCircuits,
     OverUnderRotationAngle,
     QScoreSingleInstance,
@@ -24,8 +26,6 @@ from .benchmarks import (
     Simulation1DFermiHubbard,
     UpperBoundOnVD,
     VQE1DFermiHubbard,
-    CliffordLinearXEB,
-    LinearXEB,
 )
 from .core import FileManager
 from .devices import (

@@ -6,11 +6,11 @@ This module contains all benchmarks implemented in QCMet.
 from .base_benchmark import BaseBenchmark
 from .benchmark_collection import BenchmarkCollection
 from .circuit_execution_quality_metrics import (
+    CliffordLinearXEB,
+    LinearXEB,
     MirroredCircuits,
     QuantumVolumeFixedQubits,
     UpperBoundOnVD,
-    CliffordLinearXEB,
-    LinearXEB
 )
 from .gate_execution_quality_metrics import (
     GST,

@@ -21,10 +21,9 @@ from qiskit import QiskitError, QuantumCircuit, QuantumRegister
 from qiskit.circuit.library import UnitaryGate
 from qiskit.circuit.random import random_clifford_circuit
 from qiskit.quantum_info import Clifford
-from scipy.optimize import curve_fit
-from qcmet.utils.rb_decay import error_per_clifford, exponential_decay, fit_rb_decay
 
 from qcmet.benchmarks import BaseBenchmark
+from qcmet.utils.rb_decay import error_per_clifford, exponential_decay, fit_rb_decay
 
 
 class CliffordRB(BaseBenchmark):
@@ -35,6 +34,7 @@ class CliffordRB(BaseBenchmark):
     device.
 
     """
+
     fit_func = staticmethod(exponential_decay)
 
     def __init__(

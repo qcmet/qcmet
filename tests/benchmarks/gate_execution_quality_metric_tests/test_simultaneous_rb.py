@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from qiskit.quantum_info import Operator
-from qcmet.utils.rb_decay import error_per_clifford
+
 from qcmet.benchmarks.gate_execution_quality_metrics.simultaneous_rb import (
     SimultaneousRB,
 )
+from qcmet.utils.rb_decay import error_per_clifford
 
 
 @pytest.mark.parametrize(

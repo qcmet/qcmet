@@ -8,10 +8,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
+from qcmet import AerSimulator
 from qcmet.benchmarks.circuit_execution_quality_metrics.clifford_volume import (
     CliffordVolume,
 )
-from qcmet import AerSimulator
 
 
 def test_analyze_applies_stabilizer_and_destabilizer_thresholds():

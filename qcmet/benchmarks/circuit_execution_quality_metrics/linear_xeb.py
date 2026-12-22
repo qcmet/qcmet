@@ -43,6 +43,7 @@ class LinearXEB(BaseBenchmark):
         Notes:
             Circuits use Haar-random single-qubit SU(2) gates and nearest-neighbor
             CZ gates. Ideal output probabilities are computed from statevectors.
+
         """
         super().__init__("LinearXEB", qubits, save_path)
         self.config["depth"] = depth

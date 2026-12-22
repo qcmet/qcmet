@@ -70,6 +70,7 @@ class CliffordVolume(BaseBenchmark):
                 1/(2e).
             seed: Random seed for reproducibility.
             save_path: Path or file manager used to save benchmark results.
+
         """
         if num_circuits < 1:
             raise ValueError("num_circuits must be at least 1.")

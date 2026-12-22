@@ -49,6 +49,7 @@ class CliffordLinearXEB(LinearXEB):
         Raises:
             ValueError: If no qubits are configured or another invalid configuration
                 is provided.
+
         """
         super().__init__(
             qubits=qubits,
@@ -236,7 +237,9 @@ class CliffordLinearXEB(LinearXEB):
 
         return {
             bitstring: (base_probability if satisfied else 0.0)
-            for bitstring, satisfied in zip(observed_bitstrings, satisfies_all_constraints)
+            for bitstring, satisfied in zip(
+                observed_bitstrings, satisfies_all_constraints, strict=True
+            )
         }
 
     def _cross_entropy_fidelity(
