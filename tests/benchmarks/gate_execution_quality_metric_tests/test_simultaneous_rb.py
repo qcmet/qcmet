@@ -130,7 +130,7 @@ def test_survival_and_parity_estimators_marginalize_bitstrings():
     "alpha, num_qubits, expected_epc",
     [
         (1.0, 1, 0.0),  # no decay, no error
-        (0.98, 1, 0.01),  # d = 2: 1/2 * 0.02
+        (0.98, 1, 0.01),  # d = 2: 1/2 * 0.02   # epc = (d-1)(1-alpha) / d
         (0.92, 2, 0.06),  # d = 4: 3/4 * 0.08
     ],
 )
