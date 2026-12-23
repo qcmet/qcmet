@@ -23,6 +23,8 @@ dependencies = [
     "cirq",
 ]
 
+[pyproject.optional-dependencies]
+
 docs = [
     "sphinx>=7.0",
     "sphinx-design>=0.6.0",
